@@ -1,0 +1,20 @@
+# 虚拟环境 —— Streamlit Cloud 会自己重建
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# 本地配置
+.streamlit/
+.env
+
+# Windows 垃圾
+Thumbs.db
+.DS_Store
+
+# 编辑器
+.vscode/
+.idea/
+
+# 错误记录（可选：如果你想让 Cloud 重置错题本）
+# error.json
