@@ -20,6 +20,7 @@ import json
 import os
 import re
 import traceback
+from datetime import datetime
 
 import streamlit as st
 import sympy as sp
@@ -39,17 +40,18 @@ plt.rcParams["axes.unicode_minus"] = False
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "db.json")
 ERROR_PATH = os.path.join(BASE_DIR, "error.json")
+VIDEO_PROGRESS_PATH = os.path.join(BASE_DIR, "video_progress.json")
+STATS_PATH = os.path.join(BASE_DIR, "stats.json")
 
 
 # ============================================================
 # JSON 读写工具函数
 # ============================================================
 
-@st.cache_data(show_spinner=False)
 def load_db():
     """
     加载题库数据库 db.json。
-    使用 st.cache_data 缓存，避免每次交互都重新读文件。
+    不使用 cache_data，每次都读文件，确保新增/修改后立刻生效。
     返回：{"knowledge": [...], "questions": [...]}
     """
     try:
@@ -85,6 +87,72 @@ def save_errors(errors):
             json.dump({"errors": errors}, f, ensure_ascii=False, indent=2)
     except Exception as e:
         st.error(f"❌ 错题本保存失败：{e}")
+
+
+def load_stats():
+    """加载刷题统计 stats.json。"""
+    try:
+        with open(STATS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data.get("records", [])
+    except FileNotFoundError:
+        return []
+    except Exception:
+        return []
+
+
+def save_stats(records):
+    """保存刷题统计到 stats.json（整个列表覆盖写）。"""
+    try:
+        with open(STATS_PATH, "w", encoding="utf-8") as f:
+            json.dump({"records": records}, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        st.error(f"❌ 统计保存失败：{e}")
+
+
+def record_attempt(question: dict, user_input: str, correct: bool):
+    """追加一条答题记录到 stats.json。"""
+    records = load_stats()
+    records.append({
+        "qid": question["qid"],
+        "kid": question.get("kid", ""),
+        "user_input": user_input,
+        "correct": correct,
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+    })
+    save_stats(records)
+
+
+def load_video_progress():
+    """加载视频观看进度 video_progress.json。"""
+    try:
+        with open(VIDEO_PROGRESS_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"videos": {}}
+    except Exception:
+        return {"videos": {}}
+
+
+def save_video_progress(progress: dict):
+    """保存视频观看进度。"""
+    try:
+        with open(VIDEO_PROGRESS_PATH, "w", encoding="utf-8") as f:
+            json.dump(progress, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        st.warning(f"⚠️ 观看进度保存失败：{e}")
+
+
+def mark_video_watched(vid: str, duration_watched: int = 0):
+    """标记一个视频为已观看。"""
+    progress = load_video_progress()
+    if vid not in progress["videos"]:
+        progress["videos"][vid] = {"watched": False, "duration": 0}
+    progress["videos"][vid]["watched"] = True
+    progress["videos"][vid]["duration"] = max(
+        progress["videos"][vid].get("duration", 0), duration_watched
+    )
+    save_video_progress(progress)
 
 
 # ============================================================
@@ -210,10 +278,13 @@ def _try_sympy_compare(user_raw: str, std_raw: str, std_expr_hint: str = None):
         # 其他未知异常也继续尝试
         pass
 
-    # 策略 B：坐标点格式 "(a,b)" —— 分别解析 x、y 比较
-    point_match = re.fullmatch(r"\s*\(?\s*([^,，\s]+)\s*[，,]\s*([^)）\s]+)\s*\)?\s*", user_raw)
-    std_point_match = re.fullmatch(r"\s*\(?\s*([^,，\s]+)\s*[，,]\s*([^)）\s]+)\s*\)?\s*", std_raw)
-    if point_match and std_point_match:
+    # 策略 B：坐标点格式 "(a,b)" —— 必须有括号才匹配，避免拦截 "2,3" 这类多答案
+    point_match = re.fullmatch(r"\s*\(?\s*([^,，\s()（）]+)\s*[，,]\s*([^,，\s()（）]+)\s*\)?\s*", user_raw)
+    std_point_match = re.fullmatch(r"\s*\(?\s*([^,，\s()（）]+)\s*[，,]\s*([^,，\s()（）]+)\s*\)?\s*", std_raw)
+    # 要求至少一边有括号才算坐标点（裸 "x,y" 让给策略 C）
+    has_paren = ("(" in user_raw or "（" in user_raw or ")" in user_raw or "）" in user_raw
+                 or "(" in std_raw or "（" in std_raw or ")" in std_raw or "）" in std_raw)
+    if point_match and std_point_match and has_paren:
         try:
             ux = sp.sympify(_preprocess_expr(point_match.group(1)))
             uy = sp.sympify(_preprocess_expr(point_match.group(2)))
@@ -226,25 +297,23 @@ def _try_sympy_compare(user_raw: str, std_raw: str, std_expr_hint: str = None):
         except Exception:
             pass
 
-    # 策略 C：多个根的形式 "a,b" —— 各自解析比较
+    # 策略 C：多个根的形式 "a,b" —— 各自解析比较（忽略顺序）
     u_parts = [p.strip() for p in re.split(r"[，,]", user_raw) if p.strip()]
     s_parts = [p.strip() for p in re.split(r"[，,]", std_raw) if p.strip()]
     if len(u_parts) > 1 and len(s_parts) > 1:
-        all_match = True
-        for up, sp_ans in zip(u_parts, s_parts):
-            try:
+        if len(u_parts) != len(s_parts):
+            return False, f"答案数量不对：标准有 {len(s_parts)} 个，你输入了 {len(u_parts)} 个"
+        try:
+            u_sorted = sorted(u_parts, key=lambda x: float(sp.sympify(_preprocess_expr(x))))
+            s_sorted = sorted(s_parts, key=lambda x: float(sp.sympify(_preprocess_expr(x))))
+            for up, sp_ans in zip(u_sorted, s_sorted):
                 u = sp.sympify(_preprocess_expr(up))
                 s = sp.sympify(_preprocess_expr(sp_ans))
                 if sp.simplify(u - s) != 0:
-                    all_match = False
-                    break
-            except Exception:
-                all_match = False
-                break
-        if all_match:
-            return True, "多答案逐项匹配"
-        else:
-            return False, "多答案中至少一项不匹配"
+                    return False, "多答案中至少一项不匹配"
+            return True, "多答案逐项匹配（顺序无关）"
+        except Exception:
+            return False, "多答案解析失败，请检查格式"
 
     # 策略 D：简单字符串对比（选择题、标记题）
     if user_raw.strip().lower() == std_raw.strip().lower():
@@ -384,38 +453,82 @@ def plot_function(func_type: str, params: dict):
 
 def render_knowledge_page(db: dict):
     """
-    知识点学习页面。
-    左侧选分类 → 右边选知识点 → 展示定义/易错点/例题。
+    知识点学习页面 —— 左右分栏：
+      左边：知识点文字（定义/易错点/例题）
+      右边：对应讲解视频
     """
     st.title("📚 知识点学习")
-    st.caption("初中数学四大领域核心知识点，点击就能学")
+    st.caption("左边看文字，右边看视频，先听课再做题~")
 
     knowledge_list = db.get("knowledge", [])
-    categories = list(dict.fromkeys(k["category"] for k in knowledge_list))  # 去重保序
+    videos = db.get("videos", [])
+    categories = list(dict.fromkeys(k["category"] for k in knowledge_list))
 
     # 分类选择
     col1, col2 = st.columns([1, 3])
     with col1:
         category = st.radio("选择领域", categories, index=0, key="knowledge_cat")
     with col2:
-        # 该分类下的知识点
         cat_knowledge = [k for k in knowledge_list if k["category"] == category]
-        knowledge_names = [k["name"] for k in cat_knowledge]
-        selected_name = st.selectbox("选择知识点", knowledge_names, key="knowledge_select")
-        selected = next(k for k in cat_knowledge if k["name"] == selected_name)
+        selected_kid = st.selectbox(
+            "选择知识点",
+            [k["id"] for k in cat_knowledge],
+            format_func=lambda kid: next(k["name"] for k in cat_knowledge if k["id"] == kid),
+            key="knowledge_select",
+        )
+        selected = next(k for k in cat_knowledge if k["id"] == selected_kid)
 
     st.divider()
 
-    # 核心定义
-    st.subheader(f"🎯 {selected['name']}")
-    render_mixed(selected["overview"])
+    # ========== 左右分栏 ==========
+    left, right = st.columns([3, 2])
 
-    # 易错警示
-    st.subheader("⚠️ 易错警示")
-    for i, tip in enumerate(selected.get("common_mistakes", []), 1):
-        render_mixed(f"**{i}.** {tip}")
+    # --- 左侧：知识点文字 ---
+    with left:
+        st.subheader(f"🎯 {selected['name']}")
+        render_mixed(selected["overview"])
 
-    # 经典例题
+        st.subheader("⚠️ 易错警示")
+        for i, tip in enumerate(selected.get("common_mistakes", []), 1):
+            render_mixed(f"**{i}.** {tip}")
+
+    # --- 右侧：视频播放器 ---
+    with right:
+        # 找到绑定这个知识点的视频
+        kid_videos = [v for v in videos if selected["id"] in v.get("bind_kids", [])]
+        progress = load_video_progress()
+
+        if kid_videos:
+            st.subheader("🎬 讲解视频")
+            for i, vid_item in enumerate(kid_videos):
+                watched = progress["videos"].get(vid_item["vid"], {}).get("watched", False)
+                status = "✅ 已学习" if watched else "⬜ 未观看"
+                badge = "🟢" if watched else "⚪"
+
+                with st.container(border=True):
+                    st.markdown(f"**{badge} {vid_item['title']}**  \n"
+                                f"⏱️ {vid_item.get('duration', '?')} · 📊 {vid_item.get('difficulty', '')} · {status}")
+
+                    # 播放在线视频
+                    try:
+                        st.video(vid_item["url"])
+                    except Exception:
+                        st.warning("⚠️ 视频加载失败，请检查链接是否有效")
+
+                    # 标记已学习按钮
+                    if st.button("✅ 标记已看完", key=f"mark_watched_{vid_item['vid']}"):
+                        mark_video_watched(vid_item["vid"])
+                        st.success("太棒了！视频已标记为已学习 🎉")
+                        st.rerun()
+
+                    if vid_item.get("description"):
+                        st.caption(f"📖 {vid_item['description']}")
+        else:
+            st.info("🎥 这个知识点还没有配视频，换一个知识点看看吧~")
+
+    st.divider()
+
+    # --- 经典例题（独立一整行，方便展开） ---
     st.subheader("📝 经典例题")
     def _safe_title(text: str, maxlen: int = 40) -> str:
         """把 LaTeX 公式简化成可读纯文本（用于 expander 标题）。"""
@@ -457,8 +570,8 @@ def render_knowledge_page(db: dict):
             render_mixed(ex["question"])
             with st.expander("👀 查看解答", expanded=False):
                 st.markdown("**详细解答：**")
-                render_mixed(ex["answer"])
-                st.info(f"💡 {ex.get('explanation', '')}")
+                render_mixed(ex.get("answer", ex.get("solution", "")))
+                st.info(f"💡 {ex.get('explanation', ex.get('tip', ''))}")
 
 
 # ============================================================
@@ -490,22 +603,20 @@ def render_practice_page(db: dict):
         else:
             cat_kids = [k["id"] for k in knowledge_list if k["category"] == selected_category]
         kid_names = {k["id"]: k["name"] for k in knowledge_list}
-        kid_options = [("全部", "all")] + [(kid_names[ki], ki) for ki in cat_kids]
         selected_kid = st.selectbox(
             "知识点",
-            [opt[0] for opt in kid_options],
-            format_func=lambda x: x,
+            ["all"] + cat_kids,
+            format_func=lambda x: "全部" if x == "all" else kid_names.get(x, x),
             key="p_kid",
         )
-        selected_kid_val = dict(kid_options)[selected_kid]
     with col3:
         difficulties = ["全部", "简单", "中等", "困难"]
         selected_diff = st.selectbox("难度", difficulties, key="p_diff")
 
     # --- 筛选题目 ---
     filtered = questions
-    if selected_kid_val != "all":
-        filtered = [q for q in filtered if q["kid"] == selected_kid_val]
+    if selected_kid != "all":
+        filtered = [q for q in filtered if q["kid"] == selected_kid]
     if selected_diff != "全部":
         filtered = [q for q in filtered if q.get("difficulty") == selected_diff]
 
@@ -557,6 +668,9 @@ def render_practice_page(db: dict):
     if submit_pressed:
         result = check_answer(question, user_input)
         _show_judgment(question, user_input, result)
+
+        # 无论对错都记录刷题统计
+        record_attempt(question, user_input, result["correct"])
 
         # 答错的自动记录错题本
         if result["correct"] is False:
@@ -667,11 +781,13 @@ def render_error_book_page(db: dict):
     1. 读取 error.json，按知识点分类展示
     2. 支持重做（再次判题）
     3. 支持删除已掌握的错题
+    4. 支持一键跳转对应讲解视频
     """
     st.title("📒 我的错题本")
     st.caption("温故知新，错题重做是最高效的复习方式")
 
     errors = load_errors()
+    videos = db.get("videos", [])
 
     if not errors:
         st.success("🎉 太棒了！错题本是空的，继续保持！")
@@ -688,7 +804,20 @@ def render_error_book_page(db: dict):
 
     for kid, errs in by_kid.items():
         kn_name = knowledge_dict.get(kid, "未分类")
+        # 找到这个知识点对应的视频
+        kid_videos = [v for v in videos if kid in v.get("bind_kids", [])]
+
         with st.expander(f"📂 {kn_name}（{len(errs)} 道）", expanded=True):
+            # 视频推荐
+            if kid_videos:
+                st.markdown("🎬 **推荐讲解视频：**")
+                for v in kid_videos:
+                    st.markdown(f"  - 📹 {v['title']} —— {v.get('description', '')[:60]}...")
+                    try:
+                        st.video(v["url"])
+                    except Exception:
+                        pass
+
             for i, err in enumerate(errs):
                 st.markdown("---")
                 st.markdown(f"**第 {i+1} 题 · {err['qid']}**")
@@ -706,15 +835,17 @@ def render_error_book_page(db: dict):
                         for e in err["common_errors"]:
                             st.markdown(f"  - {e}")
 
+                # 重做 + 看视频 + 删除
+                row1, row2, row3 = st.columns(3)
+
                 # 重做区
-                new_input = st.text_input(
+                new_input = row1.text_input(
                     "✏️ 再做一次！",
                     key="redo_" + err["qid"],
                     placeholder="重新输入答案",
                 )
-                col1, col2 = st.columns(2)
-                if col1.button("🔄 重新判题", key="redo_submit_" + err["qid"]):
-                    # 找原题目做判题（用 question 字段）
+
+                if row2.button("🔄 重新判题", key="redo_submit_" + err["qid"]):
                     all_q = db.get("questions", [])
                     original = next((q for q in all_q if q["qid"] == err["qid"]), None)
                     if original:
@@ -728,15 +859,341 @@ def render_error_book_page(db: dict):
                     else:
                         st.info("原题加载失败，请人工核对")
 
-                if col2.button("🗑️ 标记已掌握", key="remove_" + err["qid"]):
-                    # 从错题本移除
+                # 看讲解视频
+                if row3.button("🎬 看讲解视频", key="watch_" + err["qid"]):
+                    if kid_videos:
+                        st.success(f"📌 已为你找到 {len(kid_videos)} 个讲解视频！")
+                        st.info("👉 请回到【知识点学习】页面，选择对应的知识点，右侧就能看到视频播放器。")
+                    else:
+                        st.warning("这个知识点暂时还没有配视频哦~")
+
+                if st.button("🗑️ 标记已掌握", key="remove_" + err["qid"]):
                     updated = [e for e in load_errors() if e.get("qid") != err["qid"]]
                     save_errors(updated)
                     st.success("✅ 已从错题本移除！刷新页面查看最新错题本~")
 
 
 # ============================================================
-# 主入口
+# 页面 4：视频学习（独立视频列表）
+# ============================================================
+
+def render_video_page(db: dict):
+    """
+    视频学习页面 —— 展示所有视频，支持按知识点筛选。
+    """
+    st.title("🎬 视频学习中心")
+    st.caption("15 个知识点配套讲解视频，支持倍速播放，自动记录学习进度")
+
+    videos = db.get("videos", [])
+    knowledge_dict = {k["id"]: k["name"] for k in db.get("knowledge", [])}
+    progress = load_video_progress()
+
+    # 筛选
+    col1, col2 = st.columns([1, 3])
+    with col1:
+        filter_kid = st.selectbox(
+            "筛选知识点",
+            ["全部"] + list(knowledge_dict.keys()),
+            format_func=lambda x: knowledge_dict.get(x, "全部") if x != "全部" else "全部",
+            key="video_filter",
+        )
+    with col2:
+        watched_only = st.checkbox("只看未学的", value=False)
+
+    filtered = videos
+    if filter_kid != "全部":
+        filtered = [v for v in filtered if filter_kid in v.get("bind_kids", [])]
+    if watched_only:
+        filtered = [v for v in filtered if not progress["videos"].get(v["vid"], {}).get("watched", False)]
+
+    st.info(f"共 **{len(filtered)}** 个视频")
+
+    # 网格展示视频
+    cols = st.columns(2)
+    for i, vid_item in enumerate(filtered):
+        watched = progress["videos"].get(vid_item["vid"], {}).get("watched", False)
+        with cols[i % 2]:
+            with st.container(border=True):
+                status_badge = "✅ 已学习" if watched else "⬜ 未观看"
+                st.markdown(f"### {vid_item['title']}")
+                st.caption(f"⏱️ {vid_item.get('duration', '?')} · 📊 {vid_item.get('difficulty', '')} · {status_badge}")
+
+                # 绑定的知识点
+                bound_kn = [knowledge_dict.get(kid, kid) for kid in vid_item.get("bind_kids", [])]
+                st.caption(f"📍 绑定知识点：{', '.join(bound_kn)}")
+
+                try:
+                    st.video(vid_item["url"])
+                except Exception:
+                    st.warning("⚠️ 视频加载失败")
+
+                if vid_item.get("description"):
+                    st.caption(f"📖 {vid_item['description']}")
+
+                if not watched:
+                    if st.button("✅ 标记已看完", key=f"vid_watched_{vid_item['vid']}"):
+                        mark_video_watched(vid_item["vid"])
+                        st.success("太棒了！🎊")
+                        st.rerun()
+
+
+# ============================================================
+# 页面 5：学习统计
+# ============================================================
+
+def render_stats_page(db: dict):
+    """
+    学习统计面板 —— 视频学习 + 刷题数据合并。
+    """
+    st.title("📊 学习统计")
+    st.caption("看看你的学习情况，找到薄弱环节！")
+
+    progress = load_video_progress()
+    errors = load_errors()
+    records = load_stats()
+    videos = db.get("videos", [])
+    questions = db.get("questions", [])
+    knowledge_list = db.get("knowledge", [])
+    knowledge_dict = {k["id"]: k["name"] for k in knowledge_list}
+
+    # --- 计算刷题统计 ---
+    total_attempts = len(records)
+    correct_attempts = sum(1 for r in records if r.get("correct"))
+    accuracy = correct_attempts / total_attempts * 100 if total_attempts > 0 else 0
+
+    # --- 六大指标卡片 ---
+    vids_watched = sum(1 for v in videos if progress["videos"].get(v["vid"], {}).get("watched", False))
+    col1, col2, col3 = st.columns(3)
+    col1.metric("📚 总知识点", len(knowledge_list))
+    col2.metric("🎬 视频已学", f"{vids_watched}/{len(videos)}")
+    col3.metric("✍️ 题库总数", len(questions))
+
+    col4, col5, col6 = st.columns(3)
+    col4.metric("📝 总答题数", total_attempts)
+    col5.metric("✅ 答对次数", correct_attempts)
+    col6.metric("🎯 正确率", f"{accuracy:.1f}%" if total_attempts > 0 else "—")
+
+    st.divider()
+
+    # --- ✍️ 刷题统计（新增） ---
+    st.subheader("✍️ 刷题统计")
+    if total_attempts > 0:
+        # 总体正确率进度条
+        st.progress(accuracy / 100, text=f"总体正确率 {accuracy:.1f}%（{correct_attempts}/{total_attempts}）")
+
+        # 按知识点正确率排行
+        kid_stats = {}
+        for r in records:
+            kid = r.get("kid", "unknown")
+            if kid not in kid_stats:
+                kid_stats[kid] = {"total": 0, "correct": 0}
+            kid_stats[kid]["total"] += 1
+            if r.get("correct"):
+                kid_stats[kid]["correct"] += 1
+
+        st.markdown("**📈 各知识点正确率**")
+        sorted_kids = sorted(kid_stats.items(),
+                             key=lambda x: x[1]["correct"] / x[1]["total"],
+                             reverse=True)
+        for kid, stat in sorted_kids:
+            kn_name = knowledge_dict.get(kid, kid)
+            acc = stat["correct"] / stat["total"] * 100
+            st.markdown(f"- **{kn_name}** —— {stat['correct']}/{stat['total']}（{acc:.0f}%）")
+
+        # 最近 5 条答题记录
+        st.markdown("**🕐 最近 5 次答题**")
+        recent = records[-5:][::-1]
+        for r in recent:
+            status = "✅" if r.get("correct") else "❌"
+            kn_name = knowledge_dict.get(r.get("kid", ""), r.get("kid", ""))
+            t = r.get("timestamp", "").split("T")[-1] if r.get("timestamp") else ""
+            st.markdown(f"{status} `{t}` **{kn_name}** —— 输入 `{r.get('user_input', '')}`")
+    else:
+        st.info("🆕 还没有答题记录，去智能刷题页面做几道题吧！")
+
+    st.divider()
+
+    # --- 🎬 视频学习进度 ---
+    st.subheader("🎬 视频学习进度")
+    if videos:
+        watched_count = sum(1 for v in videos if progress["videos"].get(v["vid"], {}).get("watched", False))
+        st.progress(watched_count / len(videos), text=f"{watched_count}/{len(videos)} 已完成")
+
+        unwatched = [v for v in videos if not progress["videos"].get(v["vid"], {}).get("watched", False)]
+        if unwatched:
+            with st.expander(f"⏳ 还剩 {len(unwatched)} 个视频没看"):
+                for v in unwatched:
+                    st.markdown(f"- {v['title']}")
+    else:
+        st.info("暂无视频数据")
+
+    st.divider()
+
+    # --- 📒 错题薄弱知识点 ---
+    st.subheader("📒 薄弱知识点 TOP")
+    if errors:
+        kid_errors = {}
+        for err in errors:
+            kid = err.get("kid", "unknown")
+            kid_errors[kid] = kid_errors.get(kid, 0) + 1
+
+        sorted_kids = sorted(kid_errors.items(), key=lambda x: -x[1])
+        for rank, (kid, cnt) in enumerate(sorted_kids[:5], 1):
+            kn_name = knowledge_dict.get(kid, "未知")
+            bar = "█" * min(cnt, 5) + "░" * max(0, 5 - cnt)
+            st.markdown(f"**{rank}. {kn_name}** —— {cnt} 道错题  `{bar}`")
+    else:
+        st.success("🎉 错题本是空的，继续保持！")
+
+    st.divider()
+
+    # --- 💡 智能学习建议 ---
+    st.subheader("💡 AI 学习建议")
+    suggestions = []
+
+    # 基于正确率的建议
+    if total_attempts > 0:
+        low_acc_kids = [(k, s) for k, s in kid_stats.items()
+                        if s["total"] >= 2 and s["correct"] / s["total"] < 0.6]
+        low_acc_kids.sort(key=lambda x: x[1]["correct"] / x[1]["total"])
+        if low_acc_kids:
+            worst = low_acc_kids[0]
+            kn_name = knowledge_dict.get(worst[0], worst[0])
+            suggestions.append(f"🔴 **{kn_name}** 正确率只有 {worst[1]['correct']}/{worst[1]['total']}，建议回看知识点讲解！")
+
+        if accuracy < 60:
+            suggestions.append("🟡 总体正确率低于 60%，建议先看视频再刷题~")
+        elif accuracy >= 90:
+            suggestions.append("🟢 正确率超过 90%！挑战更高难度的中考题吧！")
+
+    if errors:
+        suggestions.append("📌 记得定期复习错题本哦，每道错题都有对应视频推荐~")
+
+    if vids_watched == 0 and total_attempts == 0:
+        suggestions.append("🎬 还没开始看视频，也没刷题，先从知识点学习页面开始吧！")
+
+    if suggestions:
+        for s in suggestions:
+            st.markdown(s)
+    else:
+        st.success("🎊 开始你的学习之旅吧！先看视频，再做题~")
+
+
+# ============================================================
+# 页面 6：后台管理（视频 CRUD）
+# ============================================================
+
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
+
+
+def render_admin_page(db: dict):
+    """
+    后台管理页面 —— 视频的增删改。
+    简单密码保护。
+    """
+    st.title("🛠️ 后台管理")
+    st.caption("添加、编辑、删除视频资源")
+
+    # 密码保护
+    if "admin_auth" not in st.session_state:
+        st.session_state.admin_auth = False
+
+    if not st.session_state.admin_auth:
+        pwd = st.text_input("🔐 请输入管理员密码", type="password", key="admin_pwd")
+        if st.button("登录"):
+            if pwd == ADMIN_PASSWORD:
+                st.session_state.admin_auth = True
+                st.success("✅ 登录成功")
+                st.rerun()
+            else:
+                st.error("❌ 密码错误")
+        return
+
+    # 登录后的管理面板
+    if st.button("🚪 退出登录"):
+        st.session_state.admin_auth = False
+        st.rerun()
+
+    st.divider()
+
+    videos = db.get("videos", [])
+    knowledge_list = db.get("knowledge", [])
+
+    # --- 现有视频列表 ---
+    st.subheader(f"📋 当前视频（{len(videos)} 个）")
+    for vid_item in videos:
+        with st.expander(f"🎬 {vid_item['vid']} - {vid_item['title']}", expanded=False):
+            st.json(vid_item)
+
+    st.divider()
+
+    # --- 添加新视频 ---
+    st.subheader("➕ 添加新视频")
+    with st.form("add_video"):
+        new_vid = st.text_input("视频 ID（如 v16）", placeholder="v16")
+        new_title = st.text_input("标题", placeholder="例如：一元二次方程求解")
+        new_url = st.text_input("视频 URL", placeholder="https://...")
+        new_desc = st.text_area("简介", placeholder="简要说明视频讲解什么")
+        new_duration = st.text_input("时长", placeholder="20:30")
+        new_diff = st.selectbox("难度", ["基础", "中等", "困难"])
+
+        # 绑定知识点（多选）
+        kid_options = {k["id"]: k["name"] for k in knowledge_list}
+        new_bind = st.multiselect(
+            "绑定知识点",
+            list(kid_options.keys()),
+            format_func=lambda x: kid_options[x],
+        )
+
+        submitted = st.form_submit_button("✅ 添加视频")
+        if submitted:
+            if not new_vid or not new_title or not new_url:
+                st.error("❌ 视频 ID、标题、URL 不能为空！")
+            else:
+                # 检查 ID 是否重复
+                if any(v["vid"] == new_vid for v in videos):
+                    st.error(f"❌ 视频 ID {new_vid} 已存在！")
+                else:
+                    new_video = {
+                        "vid": new_vid,
+                        "title": new_title,
+                        "url": new_url,
+                        "bind_kids": new_bind,
+                        "description": new_desc,
+                        "duration": new_duration,
+                        "difficulty": new_diff,
+                    }
+                    videos.append(new_video)
+                    db["videos"] = videos
+                    # 写入 db.json
+                    try:
+                        with open(DB_PATH, "w", encoding="utf-8") as f:
+                            json.dump(db, f, ensure_ascii=False, indent=2)
+                        st.success(f"✅ 视频 {new_vid} 添加成功！")
+                    except Exception as e:
+                        st.error(f"❌ 保存失败：{e}")
+
+    st.divider()
+
+    # --- 删除视频 ---
+    st.subheader("🗑️ 删除视频")
+    if videos:
+        del_vid = st.selectbox(
+            "选择要删除的视频",
+            [v["vid"] for v in videos],
+            format_func=lambda x: next((f"{v['vid']} - {v['title']}" for v in videos if v["vid"] == x), x),
+        )
+        if st.button("⚠️ 确认删除", type="primary"):
+            videos = [v for v in videos if v["vid"] != del_vid]
+            db["videos"] = videos
+            try:
+                with open(DB_PATH, "w", encoding="utf-8") as f:
+                    json.dump(db, f, ensure_ascii=False, indent=2)
+                st.success(f"✅ 视频 {del_vid} 已删除！")
+            except Exception as e:
+                st.error(f"❌ 删除失败：{e}")
+    else:
+        st.info("暂无视频可删除")
 # ============================================================
 
 def main():
@@ -756,26 +1213,43 @@ def main():
         st.markdown("---")
         page = st.radio(
             "选择模块",
-            ["知识点学习 📚", "智能刷题 ✍️", "错题本 📒"],
+            [
+                "知识点学习 📚",
+                "视频学习 🎬",
+                "智能刷题 ✍️",
+                "错题本 📒",
+                "学习统计 📊",
+                "后台管理 🛠️",
+            ],
             index=0,
             label_visibility="collapsed",
         )
         st.markdown("---")
-        st.markdown("### 📊 学习数据")
+        st.markdown("### 📊 概览")
         errors = load_errors()
-        st.markdown(f"- 📒 错题：**{len(errors)}** 道")
+        videos = db.get("videos", [])
+        progress = load_video_progress()
+        vids_watched = sum(1 for v in videos if progress["videos"].get(v["vid"], {}).get("watched", False))
         st.markdown(f"- 📚 知识点：**{len(db.get('knowledge', []))}** 个")
-        st.markdown(f"- ✍️  题库：**{len(db.get('questions', []))}** 道")
+        st.markdown(f"- 🎬 视频：**{vids_watched}/{len(videos)}** 已学")
+        st.markdown(f"- ✍️ 题库：**{len(db.get('questions', []))}** 道")
+        st.markdown(f"- 📒 错题：**{len(errors)}** 道")
         st.markdown("---")
-        st.caption("💡 支持 LaTeX 公式\n💡 SymPy 智能判题\n💡 Matplotlib 函数绘图")
+        st.caption("💡 支持 LaTeX 公式\n💡 SymPy 智能判题\n💡 Matplotlib 函数绘图\n💡 视频学习 + 进度追踪")
 
     # --- 页面路由 ---
     if "知识点学习" in page:
         render_knowledge_page(db)
+    elif "视频学习" in page:
+        render_video_page(db)
     elif "智能刷题" in page:
         render_practice_page(db)
     elif "错题本" in page:
         render_error_book_page(db)
+    elif "学习统计" in page:
+        render_stats_page(db)
+    elif "后台管理" in page:
+        render_admin_page(db)
 
 
 if __name__ == "__main__":

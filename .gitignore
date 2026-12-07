@@ -24,3 +24,8 @@ tunnel*.py
 # 本地启动脚本（Cloud 不需要）
 start.bat
 setup.bat
+
+# 运行时数据（每次重建环境会丢，不入库）
+error.json
+stats.json
+video_progress.json
