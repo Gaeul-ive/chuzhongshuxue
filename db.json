@@ -510,7 +510,7 @@
     {
       "qid": "q1",
       "kid": "k1",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "计算：$ -2^2 + |{3-7}| = $",
       "answer": "0",
@@ -525,7 +525,7 @@
     {
       "qid": "q2",
       "kid": "k1",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "$ (-3)^3 \\times (-1)^{2025} = $",
       "answer": "27",
@@ -570,7 +570,7 @@
     {
       "qid": "q5",
       "kid": "k3",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "方程 $ 2x - 5 = 3 $ 的解是 x = ？",
       "answer": "4",
@@ -585,7 +585,7 @@
     {
       "qid": "q6",
       "kid": "k3",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "方程 $ \\frac{x}{2} - 1 = \\frac{x}{3} + 2 $ 的解是 x = ？",
       "answer": "18",
@@ -600,7 +600,7 @@
     {
       "qid": "q7",
       "kid": "k4",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "方程组 $ \\begin{cases} x + y = 5 \\\\ x - y = 1 \\end{cases} $ 的解中，x = ？",
       "answer": "3",
@@ -615,7 +615,7 @@
     {
       "qid": "q8",
       "kid": "k5",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "方程 $ x^2 - 4x = 0 $ 的较大根是 x = ？",
       "answer": "4",
@@ -630,7 +630,7 @@
     {
       "qid": "q9",
       "kid": "k5",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "方程 $ x^2 - 5x + 6 = 0 $ 的两个根是？（用逗号分隔）",
       "answer": "2,3",
@@ -666,7 +666,7 @@
     {
       "qid": "q11",
       "kid": "k6",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "方程 $ \\frac{2}{x} = \\frac{3}{x+1} $ 的解是 x = ？",
       "answer": "2",
@@ -831,7 +831,7 @@
     {
       "qid": "q22",
       "kid": "k13",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "计算：$ \\sin 60° = $",
       "answer": "sqrt(3)/2",
@@ -846,7 +846,7 @@
     {
       "qid": "q23",
       "kid": "k13",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "计算：$ \\tan 60° - \\cos 30° $",
       "answer": "sqrt(3)/2",
@@ -891,7 +891,7 @@
     {
       "qid": "q26",
       "kid": "k13",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "计算：$ \\sin 30° + \\cos 60° = $",
       "answer": "1",
@@ -936,7 +936,7 @@
     {
       "qid": "q29",
       "kid": "k4",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "方程组 $ \\begin{cases} 2x + y = 7 \\\\ x + 2y = 8 \\end{cases} $ 的解中，y = ？",
       "answer": "3",
@@ -951,7 +951,7 @@
     {
       "qid": "q30",
       "kid": "k5",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "困难",
       "question": "已知 x = 1 是方程 $ x^2 - 2mx + 3m = 0 $ 的根，则 m = ？",
       "answer": "-1",
@@ -966,7 +966,7 @@
     {
       "qid": "q31",
       "kid": "k1",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "【2024 北京中考】计算：$-1^2 + |{-3}| \\times 2$",
       "answer": "5",
@@ -996,7 +996,7 @@
     {
       "qid": "q33",
       "kid": "k3",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "【2024 广东中考】解方程：$3(x-2) + 1 = 2x + 5$，则 x = ？",
       "answer": "10",
@@ -1011,7 +1011,7 @@
     {
       "qid": "q34",
       "kid": "k4",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "【2023 浙江杭州中考】解方程组：$\\begin{cases} x + y = 5 \\\\ 2x - y = 4 \\end{cases}$，求 x 的值",
       "answer": "3",
@@ -1026,7 +1026,7 @@
     {
       "qid": "q35",
       "kid": "k5",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "【2024 江苏苏州中考】解方程：$x^2 - 5x + 6 = 0$，求较大的根",
       "answer": "3",
@@ -1041,7 +1041,7 @@
     {
       "qid": "q36",
       "kid": "k6",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "【2023 山东济南中考】解方程：$\\frac{2}{x} = \\frac{3}{x-1}$，则 x = ？",
       "answer": "-2",
@@ -1191,7 +1191,7 @@
     {
       "qid": "q46",
       "kid": "k16",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "【2023 江苏南京中考】计算：$\\sqrt{16} - \\sqrt[3]{8}$",
       "answer": "2",
@@ -1206,7 +1206,7 @@
     {
       "qid": "q47",
       "kid": "k17",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "中等",
       "question": "【2024 重庆中考】化简：$\\sqrt{8} + \\sqrt{2} - \\sqrt{32}$",
       "answer": "-sqrt(2)",
@@ -1431,7 +1431,7 @@
     {
       "qid": "q62",
       "kid": "k16",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "【2024 河南中考】计算：$|-\\sqrt{3}| + (\\pi - 3)^0 = $？",
       "answer": "$\\sqrt{3} + 1$",
@@ -1446,7 +1446,7 @@
     {
       "qid": "q63",
       "kid": "k17",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "【2023 江苏南京中考】计算：$\\sqrt{27} - \\sqrt{12} + \\sqrt{\\frac{1}{3}} = $？",
       "answer": "$\\frac{4\\sqrt{3}}{3}$",
@@ -1461,7 +1461,7 @@
     {
       "qid": "q64",
       "kid": "k18",
-      "type": "填空题",
+      "type": "计算题",
       "difficulty": "简单",
       "question": "【2024 河北中考】不等式组 $\\begin{cases} 2x - 1 > 1 \\\\ x + 1 \\leq 4 \\end{cases}$ 的整数解是？",
       "answer": "2,3",

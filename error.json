@@ -1,10 +1,88 @@
 {
   "errors": [
     {
+      "qid": "q30",
+      "kid": "k5",
+      "question": "已知 x = 1 是方程 $ x^2 - 2mx + 3m = 0 $ 的根，则 m = ？",
+      "your_answer": "",
+      "standard_answer": "1",
+      "common_errors": [
+        "代入时符号错：$ 1 - 2m + 3m = 0 $ 写成 $ 1 - 2m - 3m = 0 $",
+        "计算得 m = 1（把 1 + m = 0 写成 1 - m = 0）",
+        "题意理解错，用求根公式去算"
+      ],
+      "hint": "把 x = 1 代入方程：$ 1 - 2m + 3m = 0 $，$ 1 + m = 0 $，m = -1"
+    },
+    {
+      "qid": "q3",
+      "kid": "k2",
+      "question": "因式分解：$ x^2 - 9 = $",
+      "your_answer": "3",
+      "standard_answer": "(x-3)(x+3)",
+      "common_errors": [
+        "写成 $(x-3)^2$（把平方差和完全平方搞混）",
+        "写成 $(x-9)(x+1)$",
+        "分解不彻底或没分解"
+      ],
+      "hint": "这是平方差公式 $a^2 - b^2 = (a-b)(a+b)$，其中 $a = x, b = 3$"
+    },
+    {
+      "qid": "q4",
+      "kid": "k2",
+      "question": "因式分解：$ x^2 + 6x + 9 = $",
+      "your_answer": "3",
+      "standard_answer": "(x+3)^2",
+      "common_errors": [
+        "写成 $(x+9)(x+1)$",
+        "写成 $(x+3)(x-3)$",
+        "展开了反而没分解"
+      ],
+      "hint": "这是完全平方公式 $(a+b)^2 = a^2 + 2ab + b^2$，其中 $a=x, b=3$"
+    },
+    {
+      "qid": "q5",
+      "kid": "k3",
+      "question": "方程 $ 2x - 5 = 3 $ 的解是 x = ？",
+      "your_answer": "2",
+      "standard_answer": "4",
+      "common_errors": [
+        "移项忘变号：$2x = 3 - 5 = -2$，x = -1",
+        "除以 2 写成乘以 2",
+        "x = 8（忘记除以 2）"
+      ],
+      "hint": "移项：$2x = 3 + 5 = 8$，两边除以 2"
+    },
+    {
+      "qid": "q9",
+      "kid": "k5",
+      "question": "方程 $ x^2 - 5x + 6 = 0 $ 的两个根是？（用逗号分隔）",
+      "your_answer": "3，2",
+      "standard_answer": "2,3",
+      "common_errors": [
+        "写成 3,2（顺序不影响，主要看判题逻辑）",
+        "求根公式用错导致结果错",
+        "把根的和 5 或积 6 当成答案"
+      ],
+      "hint": "因式分解：$(x-2)(x-3) = 0$"
+    },
+    {
+      "qid": "q10",
+      "kid": "k5",
+      "question": "一元二次方程 $ x^2 - 2x - 3 = 0 $ 的根的情况是？",
+      "your_answer": "b",
+      "standard_answer": "A",
+      "common_errors": [
+        "$ \\Delta $ 计算时 $ -4ac $ 的符号错，写成 $ 4 - 12 = -8 < 0 $ 选 C",
+        "a、b、c 没从标准形式中正确读出",
+        "$ \\Delta = 0 $ 和 $ \\Delta > 0 $ 的结论搞混"
+      ],
+      "hint": "计算判别式 $ \\Delta = b^2 - 4ac = (-2)^2 - 4 \\times 1 \\times (-3) = 4 + 12 = 16 > 0 $"
+    },
+    {
       "qid": "q1",
       "kid": "k1",
       "question": "计算：$ -2^2 + |{3-7}| = $",
-      "your_answer": "123",
+      "your_answer": "",
       "standard_answer": "0",
       "common_errors": [
         "把 $-2^2$ 当成 4，结果写成 8",

@@ -464,19 +464,24 @@ def render_knowledge_page(db: dict):
     videos = db.get("videos", [])
     categories = list(dict.fromkeys(k["category"] for k in knowledge_list))
 
-    # 分类选择
+    # 分类选择 —— 全部胶囊状 pills，不弹键盘
     col1, col2 = st.columns([1, 3])
     with col1:
-        category = st.radio("选择领域", categories, index=0, key="knowledge_cat")
+        categories = list(dict.fromkeys(k["category"] for k in knowledge_list))
+        category = st.pills(
+            "选择领域", categories, default=categories[0], key="knowledge_cat",
+        )
+        if not category:
+            category = categories[0]
     with col2:
         cat_knowledge = [k for k in knowledge_list if k["category"] == category]
-        selected_kid = st.selectbox(
-            "选择知识点",
-            [k["id"] for k in cat_knowledge],
-            format_func=lambda kid: next(k["name"] for k in cat_knowledge if k["id"] == kid),
-            key="knowledge_select",
+        kid_names = [k["name"] for k in cat_knowledge]
+        selected_name = st.pills(
+            "选择知识点", kid_names, default=kid_names[0], key="knowledge_select_pills",
         )
-        selected = next(k for k in cat_knowledge if k["id"] == selected_kid)
+        if not selected_name:
+            selected_name = kid_names[0]
+        selected = next(k for k in cat_knowledge if k["name"] == selected_name)
 
     st.divider()
 
@@ -593,32 +598,74 @@ def render_practice_page(db: dict):
 
     # --- 筛选区 ---
     st.subheader("🎛️ 选题")
-    col1, col2, col3 = st.columns(3)
+    # 全部用 st.pills（胶囊状）：没有搜索框，绝不弹 iOS 键盘！
+    col1, col2 = st.columns(2)
     with col1:
         categories = list(dict.fromkeys(k["category"] for k in knowledge_list))
-        selected_category = st.selectbox("领域", ["全部"] + categories, key="p_cat")
+        selected_category = st.pills(
+            "领域", ["全部"] + categories,
+            default="全部",
+            key="p_cat",
+        )
+        if not selected_category:
+            selected_category = "全部"
     with col2:
+        difficulties = ["全部", "简单", "中等", "困难"]
+        selected_diff = st.pills(
+            "难度", difficulties,
+            default="全部",
+            key="p_diff",
+        )
+        if not selected_diff:
+            selected_diff = "全部"
+
+    col3, col4 = st.columns(2)
+    with col3:
+        # 四大题型
+        selected_type = st.pills(
+            "题型",
+            ["全部", "选择题", "填空题", "计算题", "证明题"],
+            default="全部",
+            key="p_type",
+        )
+        if not selected_type:
+            selected_type = "全部"
+    with col4:
+        # 知识点 pills：跟着领域联动缩小范围
         if selected_category == "全部":
             cat_kids = [k["id"] for k in knowledge_list]
         else:
             cat_kids = [k["id"] for k in knowledge_list if k["category"] == selected_category]
         kid_names = {k["id"]: k["name"] for k in knowledge_list}
-        selected_kid = st.selectbox(
+        kid_options = ["全部"] + cat_kids
+        kid_labels = ["全部"] + [kid_names.get(k, k) for k in cat_kids]
+        selected_kid = st.pills(
             "知识点",
-            ["all"] + cat_kids,
-            format_func=lambda x: "全部" if x == "all" else kid_names.get(x, x),
-            key="p_kid",
+            kid_options,
+            default="全部",
+            format_func=lambda x: kid_labels[kid_options.index(x)],
+            key="p_kid_pills",
         )
-    with col3:
-        difficulties = ["全部", "简单", "中等", "困难"]
-        selected_diff = st.selectbox("难度", difficulties, key="p_diff")
+        if not selected_kid:
+            selected_kid = "全部"
 
     # --- 筛选题目 ---
+    # 先构建 kid → category 映射
+    kid_to_cat = {k["id"]: k["category"] for k in knowledge_list}
+
     filtered = questions
-    if selected_kid != "all":
+    # 1. 按领域筛选
+    if selected_category != "全部":
+        filtered = [q for q in filtered if kid_to_cat.get(q["kid"], "") == selected_category]
+    # 2. 按知识点筛选
+    if selected_kid != "全部":
         filtered = [q for q in filtered if q["kid"] == selected_kid]
+    # 3. 按难度筛选
     if selected_diff != "全部":
         filtered = [q for q in filtered if q.get("difficulty") == selected_diff]
+    # 4. 按题型筛选
+    if selected_type != "全部":
+        filtered = [q for q in filtered if q.get("type") == selected_type]
 
     st.info(f"共筛选出 **{len(filtered)}** 道题目")
     if not filtered:
@@ -661,9 +708,17 @@ def render_practice_page(db: dict):
     user_input = st.text_input("✏️ 输入你的答案", key="answer_input" + question["qid"],
                                placeholder="支持分式 1/2、根号 sqrt(3)、指数 x**2、常数 pi")
 
-    col_submit, col_next, _ = st.columns([1, 1, 2])
+    col_prev, col_submit, col_next = st.columns([1, 1, 1])
+    prev_pressed = col_prev.button("⬅️ 上一题", use_container_width=True)
     submit_pressed = col_submit.button("✅ 提交判题", use_container_width=True)
     next_pressed = col_next.button("➡️ 下一题", use_container_width=True)
+
+    if prev_pressed:
+        if st.session_state.q_idx > 0:
+            st.session_state.q_idx -= 1
+        else:
+            st.session_state.q_idx = len(filtered) - 1
+        st.rerun()
 
     if submit_pressed:
         result = check_answer(question, user_input)
@@ -879,7 +934,8 @@ def render_error_book_page(db: dict):
 
 def render_video_page(db: dict):
     """
-    视频学习页面 —— 展示所有视频，支持按知识点筛选。
+    视频学习页面 —— 下拉选择式，移动端友好。
+      用 st.pills 替代 selectbox：没有搜索框，不会弹 iOS 键盘！
     """
     st.title("🎬 视频学习中心")
     st.caption("15 个知识点配套讲解视频，支持倍速播放，自动记录学习进度")
@@ -888,53 +944,98 @@ def render_video_page(db: dict):
     knowledge_dict = {k["id"]: k["name"] for k in db.get("knowledge", [])}
     progress = load_video_progress()
 
-    # 筛选
-    col1, col2 = st.columns([1, 3])
+    # === 筛选区 ===
+    # 用 pills 替代 selectbox，不弹键盘
+    all_kids = ["全部"] + list(knowledge_dict.keys())
+    kid_labels = ["全部"] + [knowledge_dict[k] for k in knowledge_dict.keys()]
+    col1, col2 = st.columns([3, 1])
     with col1:
-        filter_kid = st.selectbox(
+        selected_kid = st.pills(
             "筛选知识点",
-            ["全部"] + list(knowledge_dict.keys()),
-            format_func=lambda x: knowledge_dict.get(x, "全部") if x != "全部" else "全部",
+            all_kids,
+            default="全部",
+            format_func=lambda x: kid_labels[all_kids.index(x)],
             key="video_filter",
+            help="选择一个领域来筛选视频",
         )
+        if not selected_kid:
+            selected_kid = "全部"
     with col2:
-        watched_only = st.checkbox("只看未学的", value=False)
+        watched_only = st.checkbox("只看未学", value=False)
 
-    filtered = videos
-    if filter_kid != "全部":
-        filtered = [v for v in filtered if filter_kid in v.get("bind_kids", [])]
+    # 关键词搜索（搜索框弹键盘是正常的，因为用户确实要输入）
+    search_q = st.text_input(
+        "🔍 搜索视频（标题 / 知识点 / 描述）",
+        key="video_search",
+        placeholder="输入关键词，如：函数、三角...",
+        label_visibility="visible",
+    ).strip()
+
+    # 先按知识点筛选
+    if selected_kid == "全部":
+        filtered = videos
+    else:
+        filtered = [v for v in videos if selected_kid in v.get("bind_kids", [])]
+    # 再按关键词搜索
+    if search_q:
+        ql = search_q.lower()
+        filtered = [
+            v for v in filtered
+            if ql in v.get("title", "").lower()
+            or ql in v.get("description", "").lower()
+            or any(ql in knowledge_dict.get(k, "").lower() for k in v.get("bind_kids", []))
+        ]
     if watched_only:
         filtered = [v for v in filtered if not progress["videos"].get(v["vid"], {}).get("watched", False)]
 
-    st.info(f"共 **{len(filtered)}** 个视频")
+    st.info(f"共 **{len(filtered)}** 个视频可选" + (f"  🔎 搜索：{search_q}" if search_q else ""))
 
-    # 网格展示视频
-    cols = st.columns(2)
-    for i, vid_item in enumerate(filtered):
-        watched = progress["videos"].get(vid_item["vid"], {}).get("watched", False)
-        with cols[i % 2]:
-            with st.container(border=True):
-                status_badge = "✅ 已学习" if watched else "⬜ 未观看"
-                st.markdown(f"### {vid_item['title']}")
-                st.caption(f"⏱️ {vid_item.get('duration', '?')} · 📊 {vid_item.get('difficulty', '')} · {status_badge}")
+    if not filtered:
+        st.warning("当前筛选条件下没有视频，换个条件试试~")
+        return
 
-                # 绑定的知识点
-                bound_kn = [knowledge_dict.get(kid, kid) for kid in vid_item.get("bind_kids", [])]
-                st.caption(f"📍 绑定知识点：{', '.join(bound_kn)}")
+    # === 视频选择器（pills 代替 selectbox）===
+    # 用 pills：流式排布，点选式，没有搜索框 → 绝不弹键盘
+    vid_labels = [f"{v['title'][:10]}.." if len(v['title']) > 10 else v['title'] for v in filtered]
+    selected_idx = st.pills(
+        "选择视频",
+        range(len(filtered)),
+        default=0,
+        format_func=lambda i: vid_labels[i],
+        key="video_select",
+        label_visibility="visible",
+    )
+    if selected_idx is None:
+        selected_idx = 0
+    selected_vid = filtered[selected_idx]
 
-                try:
-                    st.video(vid_item["url"])
-                except Exception:
-                    st.warning("⚠️ 视频加载失败")
+    # === 视频播放器 ===
+    watched = progress["videos"].get(selected_vid["vid"], {}).get("watched", False)
+    status_badge = "✅ 已学习" if watched else "⬜ 未观看"
 
-                if vid_item.get("description"):
-                    st.caption(f"📖 {vid_item['description']}")
+    with st.container(border=True):
+        st.subheader(f"🎬 {selected_vid['title']}")
+        col_a, col_b = st.columns([1, 3])
+        with col_a:
+            st.caption(f"⏱️ {selected_vid.get('duration', '?')}")
+            st.caption(f"📊 {selected_vid.get('difficulty', '')}")
+            st.caption(status_badge)
+        with col_b:
+            bound_kn = [knowledge_dict.get(kid, kid) for kid in selected_vid.get("bind_kids", [])]
+            st.caption(f"📍 绑定知识点：{', '.join(bound_kn)}")
+            if selected_vid.get("description"):
+                st.caption(f"📖 {selected_vid['description']}")
 
-                if not watched:
-                    if st.button("✅ 标记已看完", key=f"vid_watched_{vid_item['vid']}"):
-                        mark_video_watched(vid_item["vid"])
-                        st.success("太棒了！🎊")
-                        st.rerun()
+        try:
+            st.video(selected_vid["url"])
+        except Exception:
+            st.warning("⚠️ 视频加载失败（可能是占位链接，请后台管理替换真实视频 URL）")
+
+        if not watched:
+            if st.button("✅ 标记已看完", key=f"vid_watched_{selected_vid['vid']}", use_container_width=True):
+                mark_video_watched(selected_vid["vid"])
+                st.success("太棒了！🎊")
+                st.rerun()
 
 
 # ============================================================
@@ -1202,6 +1303,21 @@ def main():
         page_title="初中数学智能题库学习系统",
         page_icon="📐",
         layout="wide",
+    )
+
+    # 移动端适配：iOS Safari 下 BaseWeb selectbox 弹层会触发 JS focus → 弹键盘
+    # 解决方案：关键筛选器换成 st.radio（按钮式，无搜索框），
+    # 仍保留的 selectbox 只有少数几个，加 CSS 让它们 16px 防放大
+    st.markdown(
+        """<style>
+        /* 答题输入框 16px，防 iOS 自动放大 */
+        input[type="text"], textarea { font-size: 16px !important; }
+        /* Radio 选项在手机上更易点 */
+        .stRadio label { font-size: 15px !important; padding: 4px 6px; }
+        /* 水平 radio 换一下排布，避免挤压 */
+        .stRadio [role="radiogroup"] { gap: 8px; }
+        </style>""",
+        unsafe_allow_html=True,
     )
 
     db = load_db()
