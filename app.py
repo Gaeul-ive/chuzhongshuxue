@@ -93,29 +93,44 @@ def save_errors(errors):
 
 def render_mixed(text: str):
     """
-    渲染包含 $...$ LaTeX 数学公式的文本。
+    渲染含 LaTeX 公式的文本为一段紧凑 HTML（一个 Streamlit 组件搞定）。
 
-    Streamlit 的 st.markdown() 内部会把反斜杠二次转义，
-    导致 $ \frac{p}{q} $ 里的 \\frac 变成 \\\\frac，KaTeX 不认。
-    所以我们自己用正则把 $...$ 片段切出来：
-      偶数位 = 普通文本 → st.markdown()
-      奇数位 = LaTeX   → st.latex()  ← 专门渲染数学公式的组件
+    策略：
+      1. 用 latex2mathml 在 Python 端把 $...$ 里的 LaTeX 转成 MathML（浏览器原生支持）
+      2. 普通文本原样保留
+      3. 拼成一段 HTML，用一次 st.markdown(unsafe_allow_html=True) 输出
+      4. 只有一个 Streamlit 组件，公式和文字自然在同一行！
+
+    优势：
+      - 不需要在前端加载 KaTeX JS
+      - 不需要 CSS 覆盖 Streamlit 样式
+      - 不管一条 tip 里有多少个公式，都是一个组件，绝不会各占一行
     """
     if not text:
         return
+    # 延迟导入（避免 app 启动时如果库不存在就崩）
+    from latex2mathml.converter import convert as latex2mathml_convert
+
     parts = re.split(r"\$(.+?)\$", text)
+    html_segments = []
     for i, seg in enumerate(parts):
         if i % 2 == 0:
-            stripped = seg.strip()
-            if stripped:
-                st.markdown(stripped)
+            # 普通文本：HTML escape（把 < > & 变成实体）
+            escaped = seg.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            html_segments.append(escaped)
         else:
             latex_code = seg.strip()
             if latex_code:
                 try:
-                    st.latex(latex_code)
+                    # 转成 MathML（浏览器原生支持，display="inline"）
+                    mathml = latex2mathml_convert(latex_code)
+                    html_segments.append(mathml)
                 except Exception:
-                    st.code(latex_code, language="latex")
+                    # 降级：直接显示原始公式
+                    html_segments.append(f'<code style="background:#f0f0f0;padding:0 2px;border-radius:2px;">${latex_code}$</code>')
+
+    full_html = "<span style='display:inline'>" + "".join(html_segments) + "</span>"
+    st.markdown(full_html, unsafe_allow_html=True)
 
 
 # ============================================================
@@ -398,13 +413,46 @@ def render_knowledge_page(db: dict):
     # 易错警示
     st.subheader("⚠️ 易错警示")
     for i, tip in enumerate(selected.get("common_mistakes", []), 1):
-        st.markdown(f"**{i}.**")
-        render_mixed(tip)
+        render_mixed(f"**{i}.** {tip}")
 
     # 经典例题
     st.subheader("📝 经典例题")
-    for ex in selected.get("examples", []):
-        with st.expander(ex["question"][:40] + "…" if len(ex["question"]) > 40 else ex["question"], expanded=False):
+    def _safe_title(text: str, maxlen: int = 40) -> str:
+        """把 LaTeX 公式简化成可读纯文本（用于 expander 标题）。"""
+        import re as _re
+        _SUP = {"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹","+":"⁺","-":"⁻"}
+        def _num_to_sup(num_str):
+            return "".join(_SUP.get(c, c) for c in num_str)
+        def _strip_latex(m):
+            inner = m.group(1).strip()
+            inner = inner.replace("\\times", "×").replace("\\cdot", "·")
+            inner = inner.replace("\\div", "÷").replace("\\pm", "±")
+            inner = inner.replace("\\sqrt", "√")
+            inner = inner.replace("\\left", "").replace("\\right", "")
+            inner = inner.replace("\\{", "").replace("\\}", "")
+            # \frac{p}{q} → p/q
+            inner = _re.sub(r"\\frac\{([^}]+)\}\{([^}]+)\}", r"\1/\2", inner)
+            # x^{数字} → xⁿ
+            inner = _re.sub(r"\^\{([-+0-9]+)\}", lambda mm: _num_to_sup(mm.group(1)), inner)
+            # x^数字 → xⁿ
+            inner = _re.sub(r"\^([-+0-9])", lambda mm: _SUP.get(mm.group(1), mm.group(1)), inner)
+            # ^2 这种残留（没 {} 也没跟数字）
+            inner = inner.replace("^", "↑")
+            # 去掉孤立的 \命令
+            inner = _re.sub(r"\\[a-zA-Z]+", "", inner)
+            # || → 绝对值符号的竖线保留，去掉多余花括号
+            inner = inner.replace("|{","|").replace("}|","|").replace("{","").replace("}","")
+            # 去掉多余空格
+            inner = _re.sub(r"\s+", " ", inner).strip()
+            return inner
+        result = _re.sub(r"\$(.+?)\$", _strip_latex, text)
+        if len(result) > maxlen:
+            result = result[:maxlen] + "…"
+        return result
+
+    for i, ex in enumerate(selected.get("examples", []), 1):
+        title = _safe_title(ex["question"], 50) or f"例题 {i}"
+        with st.expander(f"💡 例题 {i}：{title}", expanded=False):
             st.markdown("**题目：**")
             render_mixed(ex["question"])
             with st.expander("👀 查看解答", expanded=False):

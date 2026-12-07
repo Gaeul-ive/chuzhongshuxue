@@ -16,5 +16,11 @@ Thumbs.db
 .vscode/
 .idea/
 
-# 错误记录（可选：如果你想让 Cloud 重置错题本）
-# error.json
+# 临时穿透工具
+.ngrok/
+.cpolar/
+tunnel*.py
+
+# 本地启动脚本（Cloud 不需要）
+start.bat
+setup.bat

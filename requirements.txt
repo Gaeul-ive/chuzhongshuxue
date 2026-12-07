@@ -1,4 +1,5 @@
 # 初中数学智能题库学习系统 - 依赖包
-streamlit>=1.28.0    # Web 应用框架
-sympy>=1.12          # 符号计算（用于自动判题、解方程、化简表达式）
-matplotlib>=3.7.0    # 函数图像绘制
+streamlit>=1.28.0       # Web 应用框架
+sympy>=1.12             # 符号计算（用于自动判题、解方程、化简表达式）
+matplotlib>=3.7.0       # 函数图像绘制
+latex2mathml>=3.81.0    # LaTeX → MathML 转换（浏览器原生支持，保证公式紧凑 inline）
