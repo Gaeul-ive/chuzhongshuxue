@@ -469,7 +469,7 @@ def render_knowledge_page(db: dict):
     with col1:
         categories = list(dict.fromkeys(k["category"] for k in knowledge_list))
         category = st.pills(
-            "选择领域", categories, default=categories[0], key="knowledge_cat",
+            "选择领域", categories, default=categories[0], key="knowledge_cat", wrap=False,
         )
         if not category:
             category = categories[0]
@@ -477,7 +477,7 @@ def render_knowledge_page(db: dict):
         cat_knowledge = [k for k in knowledge_list if k["category"] == category]
         kid_names = [k["name"] for k in cat_knowledge]
         selected_name = st.pills(
-            "选择知识点", kid_names, default=kid_names[0], key="knowledge_select_pills",
+            "选择知识点", kid_names, default=kid_names[0], key="knowledge_select_pills", wrap=False,
         )
         if not selected_name:
             selected_name = kid_names[0]
@@ -606,6 +606,7 @@ def render_practice_page(db: dict):
             "领域", ["全部"] + categories,
             default="全部",
             key="p_cat",
+            wrap=False,
         )
         if not selected_category:
             selected_category = "全部"
@@ -615,6 +616,7 @@ def render_practice_page(db: dict):
             "难度", difficulties,
             default="全部",
             key="p_diff",
+            wrap=False,
         )
         if not selected_diff:
             selected_diff = "全部"
@@ -627,6 +629,7 @@ def render_practice_page(db: dict):
             ["全部", "选择题", "填空题", "计算题", "证明题"],
             default="全部",
             key="p_type",
+            wrap=False,
         )
         if not selected_type:
             selected_type = "全部"
@@ -645,6 +648,7 @@ def render_practice_page(db: dict):
             default="全部",
             format_func=lambda x: kid_labels[kid_options.index(x)],
             key="p_kid_pills",
+            wrap=False,
         )
         if not selected_kid:
             selected_kid = "全部"
@@ -957,6 +961,7 @@ def render_video_page(db: dict):
             format_func=lambda x: kid_labels[all_kids.index(x)],
             key="video_filter",
             help="选择一个领域来筛选视频",
+            wrap=False,
         )
         if not selected_kid:
             selected_kid = "全部"
@@ -1004,6 +1009,7 @@ def render_video_page(db: dict):
         format_func=lambda i: vid_labels[i],
         key="video_select",
         label_visibility="visible",
+        wrap=False,
     )
     if selected_idx is None:
         selected_idx = 0
@@ -1308,16 +1314,87 @@ def main():
     # 移动端适配：iOS Safari 下 BaseWeb selectbox 弹层会触发 JS focus → 弹键盘
     # 解决方案：关键筛选器换成 st.radio（按钮式，无搜索框），
     # 仍保留的 selectbox 只有少数几个，加 CSS 让它们 16px 防放大
+    # 基础 CSS（iOS 防放大 + pills 滚动条样式）
     st.markdown(
         """<style>
-        /* 答题输入框 16px，防 iOS 自动放大 */
         input[type="text"], textarea { font-size: 16px !important; }
-        /* Radio 选项在手机上更易点 */
         .stRadio label { font-size: 15px !important; padding: 4px 6px; }
-        /* 水平 radio 换一下排布，避免挤压 */
         .stRadio [role="radiogroup"] { gap: 8px; }
+        .stPills::-webkit-scrollbar, .stPills [role="group"]::-webkit-scrollbar { height: 8px; }
+        .stPills::-webkit-scrollbar-thumb, .stPills [role="group"]::-webkit-scrollbar-thumb {
+            background: #aaa; border-radius: 4px;
+        }
         </style>""",
         unsafe_allow_html=True,
+    )
+
+    # Pills 横向滚动增强：滚轮转横向 + 左右箭头按钮
+    st.components.v1.html(
+        """
+        <script>
+        function enhancePills() {
+            const pills = parent.document.querySelectorAll('.stPills, div[data-testid="stPills"]');
+            pills.forEach(p => {
+                let el = p;
+                while (el && el.tagName !== 'BODY') {
+                    el.style.overflowX = 'auto';
+                    el.style.overflowY = 'visible';
+                    el = el.parentElement;
+                }
+                const groups = p.querySelectorAll('[role="group"]');
+                groups.forEach(g => {
+                    g.style.flexWrap = 'nowrap';
+                    g.style.overflowX = 'auto';
+                    g.style.overflowY = 'visible';
+                    // 鼠标滚轮 → 横向滚动
+                    g.addEventListener('wheel', function(e) {
+                        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                            e.preventDefault();
+                            g.scrollLeft += e.deltaY;
+                        }
+                    }, { passive: false });
+                });
+                // 只给没加过按钮的 pills 加
+                if (p.dataset.arrowsAdded) return;
+                p.dataset.arrowsAdded = '1';
+                p.style.position = 'relative';
+
+                // 创建左右箭头
+                const style = 'position:absolute;top:50%;transform:translateY(-50%);' +
+                    'width:28px;height:28px;border-radius:50%;border:none;' +
+                    'background:rgba(0,0,0,0.5);color:#fff;font-size:16px;cursor:pointer;' +
+                    'z-index:9999;display:flex;align-items:center;justify-content:center;' +
+                    'box-shadow:0 2px 6px rgba(0,0,0,0.2);';
+
+                const leftBtn = parent.document.createElement('button');
+                leftBtn.textContent = '◀';
+                leftBtn.style.cssText = style + 'left:-4px;';
+                leftBtn.onclick = () => {
+                    const g = p.querySelector('[role="group"]');
+                    if (g) g.scrollLeft -= 200;
+                };
+
+                const rightBtn = parent.document.createElement('button');
+                rightBtn.textContent = '▶';
+                rightBtn.style.cssText = style + 'right:-4px;';
+                rightBtn.onclick = () => {
+                    const g = p.querySelector('[role="group"]');
+                    if (g) g.scrollLeft += 200;
+                };
+
+                p.appendChild(leftBtn);
+                p.appendChild(rightBtn);
+            });
+        }
+        enhancePills();
+        const mo = new MutationObserver(enhancePills);
+        mo.observe(parent.document.body, { childList: true, subtree: true });
+        parent.window.addEventListener('load', enhancePills);
+        setTimeout(enhancePills, 500);
+        setTimeout(enhancePills, 1500);
+        </script>
+        """,
+        height=0,
     )
 
     db = load_db()
